@@ -1,0 +1,67 @@
+namespace relay
+
+@derive(std.Json)
+struct Customer { name: str, email: str, phone: str, units: u64, revenue: u64 }
+
+@derive(std.Json)
+struct Visible { row: u64, person: str, units: u64, revenue: u64 }
+
+@derive(Copy, std.Json)
+struct Patch { row: u64, units: u64 }
+
+@derive(Copy)
+struct Rejected {}
+
+// Enforce the wire schema even when a decoder ignores extra keys.
+fn parse<T: std.Json>(text: str) -> T fails { Rejected } {
+    try {
+        let value = std.json.decode<T>(text)?
+        if std.json.format_pretty(text)? != std.json.format_pretty(std.json.encode(value))? {
+            fail Rejected {}
+        }
+        value
+    } catch { std.json.Bad { .. } => fail Rejected {}, _ => ? }
+}
+
+fn protect(rows: Vec<Customer>) -> Vec<Visible> fails { Rejected } {
+    let people = Map.new<str,u64>()
+    let viewRows = Vec.new<Visible>()
+    for c in rows {
+        if c.email.trim().is_empty() { fail Rejected {} }
+        let id = people.lookup(c.email) ?? people.len()
+        people.insert(c.email.clone(), id)
+        let index = viewRows.len()
+        viewRows.push(Visible { row: index, person: "PERSON_$id", units: c.units, revenue: c.revenue })
+    }
+    viewRows
+}
+
+fn apply(mut rows: Vec<Customer>, edits: Vec<Patch>) fails { Rejected } {
+    let seen = Set.new<u64>()
+    for edit in edits {
+        if edit.row >= rows.len() || !seen.insert(edit.row) { fail Rejected {} }
+    }
+    for edit in edits { rows[edit.row].units = edit.units }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, Rejected } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 || std.sys.Fs.exists(args[1])? {
+            std.sys.Stdio.eprintln("Usage: relay INPUT.json NEW_OUTPUT.json")
+            fail Rejected {}
+        }
+        let rows = parse<Vec<Customer>>(std.sys.Fs.read_text(args[0])?)?
+        let visible = protect(rows)?
+        std.sys.Stdio.write_out(std.json.encode(visible))?
+        std.sys.Stdio.write_out("\n")?
+        let input = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+        let edits = parse<Vec<Patch>>(input)?
+        apply(mut rows, edits)?
+        let file = std.sys.AtomicFile.create(args[1], 384)?
+        try { file.write_all(std.json.encode(rows))? } catch {
+            err => { file.abort(); fail err }
+        }
+        file.commit()?
+    }
+}

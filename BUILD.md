@@ -4,11 +4,11 @@ The agent should be able to update units from 5,000 to 5,500 without learning th
 
 ## 1. Local round trip in Blood
 
-- [ ] Accept a JSON table and explicit field policy. Reject undeclared fields.
-- [ ] Replace sensitive values with consistent references. Keep the lookup table in memory.
-- [ ] Give the agent only the protected view. Accept numeric patches by row reference.
-- [ ] Validate the entire patch before writing a restored document. Reject identity edits and unknown references.
-- [ ] Test repeated identities, duplicates, malformed input, and a complete update.
+- [x] Accept a JSON table and explicit field policy. Reject undeclared fields.
+- [x] Replace sensitive values with consistent references. Keep the lookup table in memory.
+- [x] Give the agent only the protected view. Accept numeric patches by row reference.
+- [x] Validate the entire patch before writing a restored document. Reject identity edits and unknown references.
+- [x] Test repeated identities, duplicates, malformed input, and a complete update.
 
 ## 2. Detection and document support
 

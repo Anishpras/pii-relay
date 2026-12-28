@@ -1,0 +1,62 @@
+namespace relay
+
+fn sample() -> Vec<Customer> {
+    let customer = Customer {
+        name: "Jo Rivera", email: "jo@example.invalid", phone: "555-0102",
+        units: 5000, revenue: 50000
+    }
+    [customer.clone(), customer]
+}
+
+test "the view contains only references and permitted numbers" {
+    let visible = protect(sample())?
+    assert visible[0].person == visible[1].person
+    assert visible[0].row != visible[1].row
+    let text = std.json.encode(visible)
+    assert !text.contains("Rivera")
+    assert !text.contains("@")
+    assert !text.contains("555")
+    assert visible[0].units == 5000
+    assert visible[0].revenue == 50000
+}
+
+test "different emails stay separate even with matching names" {
+    let rows = sample()
+    rows[1].email = "other@example.invalid"
+    let visible = protect(rows)?
+    assert visible[0].person != visible[1].person
+    rows[1].email = "  "
+    assert (try protect(rows)).is_err()
+}
+
+test "only the selected units change" {
+    let rows = sample()
+    let edits = parse<Vec<Patch>>(r#"[{"row":0,"units":5500}]"#)?
+    apply(mut rows, edits)?
+    assert rows[0].units == 5500
+    assert rows[1].units == 5000
+    rows[0].units = 5000
+    assert std.json.encode(rows) == std.json.encode(sample())
+}
+
+test "duplicate and unknown rows leave the entire batch untouched" {
+    let rows = sample()
+    for index in [0u64, 2] {
+        let edits: Vec<Patch> = [Patch { row: 0, units: 1 }, Patch { row: index, units: 2 }]
+        assert (try apply(mut rows, edits)).is_err()
+        assert rows[0].units == 5000
+    }
+}
+
+test "reject unsafe inputs" {
+    for text in [
+        "broken", "null", "[{}]",
+        r#"[{"row":0,"units":2,"email":"other"}]"#,
+        r#"[{"row":0,"units":2,"units":3}]"#,
+        r#"[{"row":0,"units":-1}]"#,
+        r#"[{"row":0,"units":18446744073709551616}]"#
+    ] {
+        assert (try parse<Vec<Patch>>(text)).is_err()
+    }
+    assert (try parse<Vec<Customer>>(r#"[{"name":"x","email":"y","phone":"z","units":1,"revenue":2,"note":"private"}]"#)).is_err()
+}
