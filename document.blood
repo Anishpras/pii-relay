@@ -1,0 +1,85 @@
+namespace relay
+
+// A local adapter splits each document block into literal and protected parts.
+@derive(std.Json)
+struct Part { kind: str, value: str }
+
+@derive(std.Json)
+struct Request {
+    blocks: Vec<Vec<Part>>,
+    aliases: Vec<str>,
+    edits: Vec<Change>
+}
+
+@derive(std.Json)
+struct Change { index: u64, text: str }
+
+@derive(std.Json)
+struct Reply { visible: Vec<str>, restored: Vec<str> }
+
+fn plain(s: str) -> bool {
+    !s.contains("⟦") && !s.contains("⟧")
+}
+
+// Consume tokens in source order. Only literal gaps may change. Never treat
+// restored source text as another instruction or replacement token.
+fn restore(text: str, tokens: Vec<str>, originals: Vec<str>) -> str fails { Rejected } {
+    let result = ""
+    let offset = 0u64
+    for i in 0..tokens.len() {
+        let start = text.find_from(tokens[i], offset) ?? text.len()
+        if start == text.len() || !plain(text[offset..start]) { fail Rejected {} }
+        result.push(text[offset..start])
+        result.push(originals[i])
+        offset = start + tokens[i].len()
+    }
+    if !plain(text[offset..text.len()]) { fail Rejected {} }
+    result.push(text[offset..text.len()])
+    result
+}
+
+fn process(doc: Request) -> Reply fails { Rejected } {
+    let changes = Map.new<u64,str>()
+    for change in doc.edits {
+        if change.index >= doc.blocks.len() || changes.contains(change.index) { fail Rejected {} }
+        changes.insert(change.index, change.text.clone())
+    }
+    let known = Map.new<str,str>()
+    let visible = Vec.new<str>()
+    let restored = Vec.new<str>()
+    let names = 0u64
+    for block in doc.blocks {
+        let protected = ""
+        let tokens = Vec.new<str>()
+        let originals = Vec.new<str>()
+        for part in block {
+            if !plain(part.value) { fail Rejected {} }
+            if part.kind == "literal" {
+                protected.push(part.value)
+                continue
+            }
+            let kinds: Vec<str> = ["name","email","phone","id","private"]
+            if !kinds.contains(part.kind) || part.value.is_empty() {
+                fail Rejected {}
+            }
+            let key = "${part.kind}:${part.value}"
+            if !known.contains(key) {
+                let label = if part.kind == "name" && names < doc.aliases.len() {
+                    let alias = doc.aliases[names].clone()
+                    names += 1
+                    if !plain(alias) { fail Rejected {} }
+                    alias
+                } else { part.kind.clone() }
+                known.insert(key.clone(), "⟦$label#${known.len()}⟧")
+            }
+            let token = known.lookup(key) ?? ""
+            protected.push(token)
+            tokens.push(token)
+            originals.push(part.value.clone())
+        }
+        let edited = changes.lookup(visible.len()) ?? protected.clone()
+        restored.push(restore(edited, tokens, originals)?)
+        visible.push(protected)
+    }
+    Reply { visible, restored }
+}

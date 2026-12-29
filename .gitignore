@@ -10,3 +10,9 @@
 
 /updated.json
 /private/
+
+.venv/
+__pycache__/
+*.egg-info/
+*.vault
+*.key

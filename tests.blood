@@ -60,3 +60,20 @@ test "reject unsafe inputs" {
     }
     assert (try parse<Vec<Customer>>(r#"[{"name":"x","email":"y","phone":"z","units":1,"revenue":2,"note":"private"}]"#)).is_err()
 }
+
+test "aliases remain consistent across blocks and restoration is ordered" {
+    let person = Part { kind: "name", value: "Example Person" }
+    let mail = Part { kind: "email", value: "person@example.invalid" }
+    let request = Request {
+        blocks: [[person.clone(), mail], [person]],
+        aliases: ["Adam Reed"],
+        edits: [Change { index: 0, text: "⟦Adam Reed#0⟧ has 5500 units ⟦email#1⟧" }]
+    }
+    let result = process(request)?
+    assert result.visible[1] == "⟦Adam Reed#0⟧"
+    assert result.restored[0] == "Example Person has 5500 units person@example.invalid"
+    for text in ["", "⟦email#1⟧⟦Adam Reed#0⟧", "⟦Adam Reed#0⟧⟦email#1⟧⟦unknown⟧"] {
+        request.edits[0].text = text.clone()
+        assert (try process(request)).is_err()
+    }
+}

@@ -1,0 +1,6 @@
+cryptography>=46,<52
+mcp>=1.26,<2
+openpyxl>=3.1.5,<4
+python-docx>=1.2,<2
+lxml>=6.1,<7
+PyMuPDF>=1.26,<3
